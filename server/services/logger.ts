@@ -9,6 +9,9 @@ interface StructuredLogPayload {
 }
 
 function isProductionRuntime(): boolean {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
+    return false;
+  }
   return process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
 }
 
@@ -24,8 +27,6 @@ function emit(severity: LogSeverity, component: string, message: string, meta?: 
     const serialized = JSON.stringify(payload);
     if (severity === 'ERROR') {
       console.error(serialized);
-    } else if (severity === 'WARNING') {
-      console.warn(serialized);
     } else {
       console.log(serialized);
     }

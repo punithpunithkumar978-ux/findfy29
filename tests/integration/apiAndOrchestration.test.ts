@@ -439,4 +439,86 @@ describe('FINDLY AI API Integration, Auth, RBAC & Orchestration', () => {
     const ids = (invListRes.body.investigations as Array<{ id: string }>).map((i) => i.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  it('normalizes Vercel rewrite paths, executes the serverless handler, and syncs across instances', async () => {
+    const { default: vercelHandler, normalizeVercelRequestUrl } = await import('../../api/index.ts');
+
+    expect(normalizeVercelRequestUrl('/api/index?__vpath=auth/login')).toBe('/api/auth/login');
+    expect(normalizeVercelRequestUrl('/api/index?__vpath=community/lost-feed&category=Electronics')).toBe(
+      '/api/community/lost-feed?category=Electronics'
+    );
+    expect(normalizeVercelRequestUrl('/api/index?__vpath=__health')).toBe('/health');
+    expect(normalizeVercelRequestUrl('/api/health')).toBe('/api/health');
+
+    const server = await import('http').then((http) =>
+      http.createServer((req, res) => {
+        void vercelHandler(req, res);
+      })
+    );
+
+    const resHealth = await request(server).get('/api/index?__vpath=health');
+    expect(resHealth.status).toBe(200);
+    expect(resHealth.body.status).toBe('ok');
+
+    const resTopHealth = await request(server).get('/api/index?__vpath=__health');
+    expect(resTopHealth.status).toBe(200);
+    expect(resTopHealth.body.service).toBe('findly-ai');
+
+    // Simulate another serverless instance adding an organization directly in Supabase
+    const remoteRows = new Map<string, Map<string, Record<string, unknown>>>();
+    const adapter: FirestoreClientAdapter = {
+      async probe() {},
+      async loadCollection<T extends { id: string }>(col: string): Promise<T[]> {
+        return Array.from(remoteRows.get(col)?.values() || []) as T[];
+      },
+      async commitChanges(ops) {
+        for (const op of ops) {
+          let col = remoteRows.get(op.collectionName);
+          if (!col) {
+            col = new Map();
+            remoteRows.set(op.collectionName, col);
+          }
+          if (op.type === 'set') col.set(op.id, { ...op.data });
+          else col.delete(op.id);
+        }
+      },
+    };
+    await store.init(adapter, 'supabase');
+    remoteRows.set(
+      'organizations',
+      new Map([
+        [
+          'ORG-REMOTE-1',
+          {
+            id: 'ORG-REMOTE-1',
+            name: 'Remote Campus',
+            type: OrganizationType.UNIVERSITY,
+            city: 'Austin',
+            crossOrgSearchAuthorized: false,
+            authorizedPartnerOrgIds: [],
+            locations: [],
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      ])
+    );
+
+    expect(store.snapshot().organizations).toHaveLength(0);
+    await store.syncFromPersistentStore();
+    expect(store.snapshot().organizations.some((o) => o.id === 'ORG-REMOTE-1')).toBe(true);
+
+    // Ensure invalid URL in FIRESTORE_PROJECT_ID does not override valid GOOGLE_CLOUD_PROJECT
+    const prevFsId = process.env.FIRESTORE_PROJECT_ID;
+    const prevGcpId = process.env.GOOGLE_CLOUD_PROJECT;
+    process.env.FIRESTORE_PROJECT_ID = 'https://rhhkzgtkgedoolmbfwye.supabase.co';
+    process.env.GOOGLE_CLOUD_PROJECT = 'valid-gcp-project-123';
+    try {
+      expect(getServerConfig().firestoreProjectId).toBe('valid-gcp-project-123');
+    } finally {
+      if (prevFsId === undefined) delete process.env.FIRESTORE_PROJECT_ID;
+      else process.env.FIRESTORE_PROJECT_ID = prevFsId;
+      if (prevGcpId === undefined) delete process.env.GOOGLE_CLOUD_PROJECT;
+      else process.env.GOOGLE_CLOUD_PROJECT = prevGcpId;
+    }
+  });
 });

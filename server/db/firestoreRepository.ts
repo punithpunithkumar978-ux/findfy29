@@ -245,6 +245,33 @@ export class FirestoreRepository {
     }
   }
 
+  public async reload<T extends Record<string, Array<{ id: string }>>>(
+    emptyFactory: () => T,
+    collectionKeys: Array<keyof T & string>
+  ): Promise<T | null> {
+    if (this.mode === 'memory-fallback' || !this.adapter) {
+      return null;
+    }
+    const data = emptyFactory();
+    if (this.adapter.loadAllCollections) {
+      const grouped = await this.adapter.loadAllCollections(collectionKeys);
+      for (const key of collectionKeys) {
+        (data as Record<string, Array<{ id: string }>>)[key] = grouped[key] || [];
+      }
+      return data;
+    }
+    const loadedEntries = await Promise.all(
+      collectionKeys.map(async (key) => {
+        const rows = await this.adapter!.loadCollection(key);
+        return [key, rows] as const;
+      })
+    );
+    for (const [key, rows] of loadedEntries) {
+      (data as Record<string, Array<{ id: string }>>)[key] = rows;
+    }
+    return data;
+  }
+
   public async persistDiff<T extends Record<string, Array<{ id: string }>>>(
     beforeMap: Map<string, Map<string, string>>,
     afterDb: T,

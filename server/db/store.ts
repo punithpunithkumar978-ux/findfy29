@@ -354,6 +354,7 @@ export function toCommunityFoundFeedItem(
 export class DataStore {
   private db: DatabaseSchema = emptyDatabase();
   private writeLock: Promise<void> = Promise.resolve();
+  private syncPromise: Promise<void> | null = null;
   private readonly firestoreRepo = new FirestoreRepository();
 
   private dedupeById<T extends { id: string }>(items: T[]): T[] {
@@ -407,6 +408,24 @@ export class DataStore {
     );
     this.db = this.sanitizeDatabase(result.data as unknown as DatabaseSchema);
     return result.mode;
+  }
+
+  public async syncFromPersistentStore(): Promise<void> {
+    if (this.firestoreRepo.getMode() === 'memory-fallback') return;
+    if (this.syncPromise) return this.syncPromise;
+    this.syncPromise = (async () => {
+      await this.writeLock;
+      const reloaded = await this.firestoreRepo.reload<Record<string, Array<{ id: string }>>>(
+        () => emptyDatabase() as unknown as Record<string, Array<{ id: string }>>,
+        COLLECTION_KEYS
+      );
+      if (reloaded) {
+        this.db = this.sanitizeDatabase(reloaded as unknown as DatabaseSchema);
+      }
+    })().finally(() => {
+      this.syncPromise = null;
+    });
+    return this.syncPromise;
   }
 
   public getStorageMode(): PersistenceMode {

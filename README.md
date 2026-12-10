@@ -86,7 +86,19 @@ npm run lint
 ```
 Tests run via Vitest, Supertest, and React Testing Library without calling external paid AI APIs.
 
-## 12. Cloud Run Deployment Instructions
+## 12. Cloud Run & Vercel Deployment Instructions
+
+### Vercel (GitHub + Supabase)
+Vercel configuration (`vercel.json`) and the Express serverless entry point (`api/index.ts`) route all `/api/*` requests to the backend and SPA routes to `dist/index.html`.
+1. Connect your GitHub repository to Vercel (Framework Preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`).
+2. Add these **Environment Variables** in Vercel Project Settings:
+   - `SUPABASE_URL` (`https://<project-ref>.supabase.co`)
+   - `SUPABASE_SERVICE_ROLE_KEY` (your server-side `sb_secret_...` / `service_role` key — never `sb_publishable_`)
+   - `GEMINI_API_KEY` (optional for Gemini AI vision/reasoning; deterministic fallback runs if omitted)
+   - `SESSION_SECRET` (recommended 32+ character random string for auth token signing)
+3. Ensure you have run `supabase/schema.sql` in your Supabase **SQL Editor**, then redeploy and verify `GET /api/health` returns `"storageMode": "supabase"`.
+
+### Google Cloud Run
 ```bash
 gcloud builds submit --tag gcr.io/PROJECT_ID/findly-ai
 gcloud run deploy findly-ai \

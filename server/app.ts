@@ -22,7 +22,8 @@ export function createApp(): express.Express {
         }
         if (
           cfg.corsAllowedOrigins.includes(origin) ||
-          (origin.startsWith('https://') && origin.endsWith('.run.app'))
+          (origin.startsWith('https://') &&
+            (origin.endsWith('.run.app') || origin.endsWith('.vercel.app')))
         ) {
           callback(null, true);
           return;
