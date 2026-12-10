@@ -1,0 +1,6 @@
+{
+  "name": "FINDLY AI",
+  "description": "AI-powered Lost & Found investigation platform using multimodal image understanding, multi-agent matching, location analysis, and secure ownership verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
