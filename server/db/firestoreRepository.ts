@@ -8,6 +8,9 @@ export type PersistenceMode = 'supabase' | 'firestore' | 'memory-fallback';
 export interface FirestoreClientAdapter {
   probe(): Promise<void>;
   loadCollection<T extends { id: string }>(collectionName: string): Promise<T[]>;
+  loadAllCollections?<T extends { id: string }>(
+    collectionKeys: string[]
+  ): Promise<Record<string, T[]>>;
   commitChanges(ops: Array<
     | { type: 'set'; collectionName: string; id: string; data: Record<string, unknown> }
     | { type: 'delete'; collectionName: string; id: string }
@@ -144,6 +147,13 @@ export class FirestoreRepository {
     const loadAllWithAdapter = async (adapter: FirestoreClientAdapter) => {
       await adapter.probe();
       const data = emptyFactory();
+      if (adapter.loadAllCollections) {
+        const grouped = await adapter.loadAllCollections(collectionKeys);
+        for (const key of collectionKeys) {
+          (data as Record<string, Array<{ id: string }>>)[key] = grouped[key] || [];
+        }
+        return data;
+      }
       const loadedEntries = await Promise.all(
         collectionKeys.map(async (key) => {
           const rows = await adapter.loadCollection(key);
@@ -182,14 +192,20 @@ export class FirestoreRepository {
     }
 
     const cfg = getServerConfig();
+    const isPublishableKey = cfg.supabaseServiceRoleKey.startsWith('sb_publishable_');
     if (cfg.supabaseUrl && !cfg.supabaseServiceRoleKey) {
       logger.warn(
         'db',
         '[FINDLY DB WARNING] SUPABASE_URL is set without SUPABASE_SERVICE_ROLE_KEY; skipping Supabase and checking Firestore.'
       );
+    } else if (cfg.supabaseUrl && isPublishableKey) {
+      logger.warn(
+        'db',
+        '[FINDLY DB WARNING] SUPABASE_SERVICE_ROLE_KEY appears to be a publishable key (sb_publishable_). Configure your server-side service_role / sb_secret key for Supabase persistence.'
+      );
     }
 
-    if (cfg.supabaseUrl && cfg.supabaseServiceRoleKey) {
+    if (cfg.supabaseUrl && cfg.supabaseServiceRoleKey && !isPublishableKey) {
       try {
         const supaAdapter = new SupabaseAdapter({
           supabaseUrl: cfg.supabaseUrl,
@@ -279,9 +295,10 @@ export class FirestoreRepository {
       await this.adapter.commitChanges(ops);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
+      const label = this.mode === 'supabase' ? 'Supabase' : 'Firestore';
       logger.warn(
         'db',
-        `[FINDLY DB WARNING] Firestore write failed (${reason}). Falling back to in-memory repository for this process.`
+        `[FINDLY DB WARNING] ${label} write failed (${reason}). Falling back to in-memory repository for this process.`
       );
       this.mode = 'memory-fallback';
       this.adapter = null;

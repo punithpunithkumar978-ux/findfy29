@@ -72,7 +72,12 @@ The development server runs at `http://localhost:3000`. Create an account via `/
 | `FIRESTORE_PROJECT_ID` | Optional GCP project ID for Firestore primary storage (uses ADC default on Cloud Run). |
 | `FIRESTORE_DATABASE_ID` | Optional Firestore database ID (defaults to `(default)`). |
 | `SUPABASE_URL` | Optional Supabase project URL (`https://<project-ref>.supabase.co`) to use Supabase as primary store. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Optional server-side Supabase `service_role` / secret key (never expose to client). |
+| `SUPABASE_SERVICE_ROLE_KEY` | Optional server-side Supabase `service_role` or `sb_secret_...` key (never expose to client or use `sb_publishable_`). |
+
+### Supabase Persistence Setup
+1. Create the backing table and enable RLS by running [`supabase/schema.sql`](supabase/schema.sql) in your Supabase **SQL Editor**.
+2. Set `SUPABASE_URL` and your server-side `SUPABASE_SERVICE_ROLE_KEY` (the `service_role` / `sb_secret_...` key, not the publishable key) in `.env` or AI Studio Secrets.
+3. Verify the active storage backend via `GET /api/health` (`"storageMode": "supabase"`).
 
 ## 11. Testing Instructions
 ```bash

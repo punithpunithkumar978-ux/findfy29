@@ -139,6 +139,14 @@ describe('FINDLY AI API Integration, Auth, RBAC & Orchestration', () => {
         const col = supabaseRows.get(collectionName);
         return col ? (Array.from(col.values()) as T[]) : [];
       },
+      async loadAllCollections<T extends { id: string }>(collectionKeys: string[]): Promise<Record<string, T[]>> {
+        const grouped: Record<string, T[]> = {};
+        for (const key of collectionKeys) {
+          const col = supabaseRows.get(key);
+          grouped[key] = col ? (Array.from(col.values()) as T[]) : [];
+        }
+        return grouped;
+      },
       async commitChanges(ops) {
         for (const op of ops) {
           let col = supabaseRows.get(op.collectionName);
@@ -155,9 +163,14 @@ describe('FINDLY AI API Integration, Auth, RBAC & Orchestration', () => {
       },
     };
 
+    const loadAllSpy = vi.spyOn(mockSupabaseAdapter, 'loadAllCollections');
+    const loadOneSpy = vi.spyOn(mockSupabaseAdapter, 'loadCollection');
+
     const mode1 = await store.init(mockSupabaseAdapter, 'supabase');
     expect(mode1).toBe('supabase');
     expect(store.getStorageMode()).toBe('supabase');
+    expect(loadAllSpy).toHaveBeenCalledTimes(1);
+    expect(loadOneSpy).not.toHaveBeenCalled();
 
     const reg = await request(app).post('/api/auth/register').send({
       email: 'supa-user@uni.edu',

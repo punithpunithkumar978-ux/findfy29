@@ -92,6 +92,47 @@ export class SupabaseAdapter implements FirestoreClientAdapter {
     return all;
   }
 
+  async loadAllCollections<T extends { id: string }>(
+    collectionKeys: string[]
+  ): Promise<Record<string, T[]>> {
+    const out: Record<string, T[]> = {};
+    for (const key of collectionKeys) {
+      out[key] = [];
+    }
+    const allowedKeys = new Set(collectionKeys);
+    const pageSize = 1000;
+    let offset = 0;
+
+    while (true) {
+      const { data, error } = await withTimeout(
+        this.client
+          .from(this.tableName)
+          .select('collection, id, data')
+          .order('collection', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1),
+        8000,
+        'Supabase bulk collection load'
+      );
+      if (error) {
+        throw new Error(error.message || 'Failed loading records from Supabase');
+      }
+      const rows = (data || []) as Array<{
+        collection: string;
+        id: string;
+        data: Record<string, unknown>;
+      }>;
+      for (const row of rows) {
+        if (!allowedKeys.has(row.collection)) continue;
+        out[row.collection].push({ ...(row.data as Omit<T, 'id'>), id: row.id } as T);
+      }
+      if (rows.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    return out;
+  }
+
   async commitChanges(
     ops: Array<
       | { type: 'set'; collectionName: string; id: string; data: Record<string, unknown> }
